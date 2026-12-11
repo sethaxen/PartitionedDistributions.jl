@@ -4,13 +4,9 @@
 # - the complement submatrix A[ic,ic] as an AbstractPDMat.
 # Assumes i is an Int, a Not, or a Slice or vector selector
 function _schur_complement_and_factor(A::AbstractMatrix, i)
-    ic = Not(i)
-    A_ic_i = view(A, ic, i)
-    A_ic_ic = PDMats.AbstractPDMat(view(A, ic, ic))
-    B = A_ic_ic \ A_ic_i
-    i isa Int && return A[i, i] - A_ic_i' * B, B, A_ic_ic
-    A_ii = view(A, i, i)
-    return PDMats.PDMat(LinearAlgebra.Symmetric(A_ii - A_ic_i' * B)), B, A_ic_ic
+    S, W, A_ic_ic = _schur_complement_and_whitened(A, i)
+    B = LinearAlgebra.cholesky(A_ic_ic).U \ W  # = A[ic,ic] \ A[ic,i]
+    return S, B, A_ic_ic
 end
 # For diagonal pdmats, off-diagonal blocks are zero: B = 0, S = diagonal submatrix.
 function _schur_complement_and_factor(A::Union{PDMats.PDiagMat, PDMats.ScalMat}, i)
@@ -21,6 +17,26 @@ function _schur_complement_and_factor(A::Union{PDMats.PDiagMat, PDMats.ScalMat},
     n_i = size(A, 1) - n_ic
     return _pdview(A, i), FillArrays.Zeros(n_ic, n_i), Σ_ic
 end
+
+# Like `_schur_complement_and_factor`, but return W = L \ A[ic,i] (L = cholesky(A[ic,ic]).L)
+# instead of B. S = A[i,i] - W'W is exactly symmetric.
+function _schur_complement_and_whitened(A::AbstractMatrix, i)
+    ic = Not(i)
+    A_ic_ic = PDMats.AbstractPDMat(view(A, ic, ic))
+    W = PDMats.whiten(A_ic_ic, view(A, ic, i))
+    if i isa Int
+        S = A[i, i] - sum(abs2, W)
+    else
+        S = PDMats.PDMat(LinearAlgebra.Symmetric(view(A, i, i) - W' * W))
+    end
+    return S, W, A_ic_ic
+end
+# diagonal: W = B = 0
+function _schur_complement_and_whitened(A::Union{PDMats.PDiagMat, PDMats.ScalMat}, i)
+    return _schur_complement_and_factor(A, i)
+end
+
+_schur_complement(A::AbstractMatrix, i) = first(_schur_complement_and_whitened(A, i))
 
 # symmetric submatrix view of an AbstractPDMat, assumes i is not an Int
 _pdview(A::PDMats.AbstractPDMat, i) = PDMats.AbstractPDMat(view(A, i, i))
