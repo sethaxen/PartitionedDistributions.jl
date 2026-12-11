@@ -97,6 +97,17 @@ function _marginal_impl(dist::Distributions.AbstractMvNormal, i)
         return Distributions.MvNormal(μ_i, _pdview(Σ, i))
     end
 end
+function _marginal_impl(dist::Distributions.MvNormalCanon, i)
+    # marginal precision is a Schur complement of J; avoids inv(J)
+    J_marg = _schur_complement(dist.J, i)
+    μ_i = view(dist.μ, i)
+    if iszero(ndims(μ_i))
+        μ = μ_i[]
+        return Distributions.NormalCanon(J_marg * μ, J_marg)
+    else
+        return Distributions.MvNormalCanon(μ_i, J_marg * μ_i, J_marg)
+    end
+end
 function _marginal_impl(dist::Distributions.MatrixNormal, i1, i2)
     M_i = view(dist.M, i1, i2)
     if iszero(ndims(M_i))

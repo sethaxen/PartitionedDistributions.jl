@@ -1,4 +1,5 @@
 using Distributions
+using ForwardDiff
 using InvertedIndices: Not
 using LinearAlgebra
 using PartitionedDistributions
@@ -39,6 +40,21 @@ using Test
             dist = MvNormalCanon(μ_c, J)
             y = rand(MvNormal(μ_c, PDMat(Symmetric(inv(Matrix(J))))))
             test_all_index_combos(dist, y)
+            @test @inferred(marginal(dist, 2)) isa NormalCanon
+            @test @inferred(marginal(dist, [1, 3])) isa MvNormalCanon
+        end
+
+        @testset "ForwardDiff through marginal (#40)" begin
+            # precision of an AR(1) correlation matrix [1 ρ ρ²; ρ 1 ρ; ρ² ρ 1]
+            J(ρ) = [1 -ρ 0; -ρ 1+ρ^2 -ρ; 0 -ρ 1] ./ (1 - ρ^2)
+            x = [-0.1, 2.3]
+            f(ρ) = logpdf(marginal(MvNormalCanon(zeros(3), J(ρ)), [1, 3]), x)
+            f_ref(ρ) = logpdf(MvNormal(zeros(2), [1 ρ^2; ρ^2 1]), x)
+            @test f(0.4) ≈ f_ref(0.4)
+            @test ForwardDiff.derivative(f, 0.4) ≈ ForwardDiff.derivative(f_ref, 0.4)
+            g(ρ) = logpdf(marginal(MvNormalCanon(zeros(3), J(ρ)), 2), 0.7)
+            @test g(0.4) ≈ logpdf(Normal(), 0.7)
+            @test ForwardDiff.derivative(g, 0.4) ≈ 0 atol = 1.0e-12
         end
     end
 
